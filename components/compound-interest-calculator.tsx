@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Trash2, Calculator, Save, TrendingUp, AlertCircle } from "lucide-react"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/components/auth/auth-provider"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 interface CompoundInterestCalculation {
   id?: string
@@ -41,6 +42,10 @@ export function CompoundInterestCalculator() {
   const [finalAmount, setFinalAmount] = useState(0)
   const [totalInterest, setTotalInterest] = useState(0)
   const [yearlyBreakdown, setYearlyBreakdown] = useState<any[]>([])
+
+  // State for date-based calculation
+  const [startDate, setStartDate] = useState("")
+  const [endDate, setEndDate] = useState("")
 
   useEffect(() => {
     console.log("[v0] CompoundInterestCalculator mounted, user:", user?.email)
@@ -170,6 +175,57 @@ export function CompoundInterestCalculator() {
     }
   }
 
+  const calculateCompoundInterestWithDates = () => {
+    try {
+      const P = Number.parseFloat(principalAmount) || 0
+      const r = (Number.parseFloat(annualRate) || 0) / 100
+      const PMT = Number.parseFloat(monthlyContribution) || 0
+      const n = Number.parseInt(compoundFrequency) || 12
+
+      if (!startDate || !endDate) {
+        alert("Por favor, selecione a data de início e a data de fim")
+        return
+      }
+
+      const d1 = new Date(startDate)
+      const d2 = new Date(endDate)
+
+      if (d1 >= d2) {
+        alert("A data de início deve ser anterior à data de fim")
+        return
+      }
+
+      const diffTime = Math.abs(d2.getTime() - d1.getTime())
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
+      const t = diffDays / 365.25
+
+      const monthlyRate = r / 12
+      const totalMonths = t * 12
+
+      const futureValuePrincipal = P * Math.pow(1 + r / n, n * t)
+
+      let futureValueContributions = 0
+      if (PMT > 0) {
+        futureValueContributions = (PMT * (Math.pow(1 + monthlyRate, totalMonths) - 1)) / monthlyRate
+      }
+
+      const total = futureValuePrincipal + futureValueContributions
+      const interest = total - P - PMT * totalMonths
+
+      if (!isFinite(total) || !isFinite(interest) || total > 999999999999999999999999) {
+        alert("Os valores calculados são muito grandes. Tente valores menores.")
+        return
+      }
+
+      setFinalAmount(total)
+      setTotalInterest(interest)
+      setYearlyBreakdown([]) // Breakdown not implemented for date range yet
+    } catch (error) {
+      console.error("[v0] Error in calculateCompoundInterestWithDates:", error)
+      alert("Erro durante o cálculo. Verifique os valores inseridos.")
+    }
+  }
+
   const saveCalculation = async () => {
     if (!tableExists) {
       alert("A tabela do banco de dados ainda não foi criada. Execute o script SQL primeiro.")
@@ -276,6 +332,8 @@ export function CompoundInterestCalculator() {
     setFinalAmount(0)
     setTotalInterest(0)
     setYearlyBreakdown([])
+    setStartDate("")
+    setEndDate("")
   }
 
   if (loading) {
@@ -324,96 +382,164 @@ export function CompoundInterestCalculator() {
             </CardTitle>
             <CardDescription>Insira os valores para calcular os juros compostos</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div>
-              <Label htmlFor="name">Nome do Cálculo</Label>
-              <Input
-                id="name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Ex: Investimento Tesouro Direto"
-              />
-            </div>
+          <CardContent>
+            <Tabs defaultValue="by_period">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="by_period">Por Período</TabsTrigger>
+                <TabsTrigger value="by_date">Por Data</TabsTrigger>
+              </TabsList>
+              <TabsContent value="by_period" className="space-y-4 pt-4">
+                <div>
+                  <Label htmlFor="name">Nome do Cálculo</Label>
+                  <Input
+                    id="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ex: Investimento Tesouro Direto"
+                  />
+                </div>
 
-            <div>
-              <Label htmlFor="calculation-date">Data do Cálculo</Label>
-              <Input
-                id="calculation-date"
-                type="date"
-                value={calculationDate}
-                onChange={(e) => setCalculationDate(e.target.value)}
-              />
-            </div>
+                <div>
+                  <Label htmlFor="calculation-date">Data do Cálculo</Label>
+                  <Input
+                    id="calculation-date"
+                    type="date"
+                    value={calculationDate}
+                    onChange={(e) => setCalculationDate(e.target.value)}
+                  />
+                </div>
 
-            <div>
-              <Label htmlFor="principal">Valor Inicial (R$)</Label>
-              <Input
-                id="principal"
-                type="number"
-                value={principalAmount}
-                onChange={(e) => setPrincipalAmount(e.target.value)}
-                placeholder="10000"
-              />
-            </div>
+                <div>
+                  <Label htmlFor="principal">Valor Inicial (R$)</Label>
+                  <Input
+                    id="principal"
+                    type="number"
+                    value={principalAmount}
+                    onChange={(e) => setPrincipalAmount(e.target.value)}
+                    placeholder="10000"
+                  />
+                </div>
 
-            <div>
-              <Label htmlFor="rate">Taxa de Juros Anual (%)</Label>
-              <Input
-                id="rate"
-                type="number"
-                step="0.01"
-                value={annualRate}
-                onChange={(e) => setAnnualRate(e.target.value)}
-                placeholder="10.5"
-              />
-            </div>
+                <div>
+                  <Label htmlFor="rate">Taxa de Juros Anual (%)</Label>
+                  <Input
+                    id="rate"
+                    type="number"
+                    step="0.01"
+                    value={annualRate}
+                    onChange={(e) => setAnnualRate(e.target.value)}
+                    placeholder="10.5"
+                  />
+                </div>
 
-            <div>
-              <Label htmlFor="frequency">Frequência de Capitalização</Label>
-              <Select value={compoundFrequency} onValueChange={setCompoundFrequency}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="1">Anual</SelectItem>
-                  <SelectItem value="4">Trimestral</SelectItem>
-                  <SelectItem value="12">Mensal</SelectItem>
-                  <SelectItem value="365">Diária</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+                <div>
+                  <Label htmlFor="frequency">Frequência de Capitalização</Label>
+                  <Select value={compoundFrequency} onValueChange={setCompoundFrequency}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1">Anual</SelectItem>
+                      <SelectItem value="4">Trimestral</SelectItem>
+                      <SelectItem value="12">Mensal</SelectItem>
+                      <SelectItem value="365">Diária</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
 
-            <div>
-              <Label htmlFor="time">Período (Anos)</Label>
-              <Input
-                id="time"
-                type="number"
-                value={timeYears}
-                onChange={(e) => setTimeYears(e.target.value)}
-                placeholder="10"
-              />
-            </div>
+                <div>
+                  <Label htmlFor="time">Período (Anos)</Label>
+                  <Input
+                    id="time"
+                    type="number"
+                    value={timeYears}
+                    onChange={(e) => setTimeYears(e.target.value)}
+                    placeholder="10"
+                  />
+                </div>
 
-            <div>
-              <Label htmlFor="contribution">Contribuição Mensal (R$)</Label>
-              <Input
-                id="contribution"
-                type="number"
-                value={monthlyContribution}
-                onChange={(e) => setMonthlyContribution(e.target.value)}
-                placeholder="500"
-              />
-            </div>
+                <div>
+                  <Label htmlFor="contribution">Contribuição Mensal (R$)</Label>
+                  <Input
+                    id="contribution"
+                    type="number"
+                    value={monthlyContribution}
+                    onChange={(e) => setMonthlyContribution(e.target.value)}
+                    placeholder="500"
+                  />
+                </div>
 
-            <div className="flex space-x-2">
-              <Button onClick={calculateCompoundInterest} className="flex-1 bg-blue-600 hover:bg-blue-700">
-                <Calculator className="w-4 h-4 mr-2" />
-                Calcular
-              </Button>
-              <Button onClick={clearForm} variant="outline">
-                Limpar
-              </Button>
-            </div>
+                <div className="flex space-x-2">
+                  <Button onClick={calculateCompoundInterest} className="flex-1 bg-blue-600 hover:bg-blue-700">
+                    <Calculator className="w-4 h-4 mr-2" />
+                    Calcular
+                  </Button>
+                  <Button onClick={clearForm} variant="outline">
+                    Limpar
+                  </Button>
+                </div>
+              </TabsContent>
+              <TabsContent value="by_date" className="space-y-4 pt-4">
+                <div>
+                  <Label htmlFor="start-date">Data de Início</Label>
+                  <Input
+                    id="start-date"
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="end-date">Data de Fim</Label>
+                  <Input
+                    id="end-date"
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="principal-date">Valor Inicial (R$)</Label>
+                  <Input
+                    id="principal-date"
+                    type="number"
+                    value={principalAmount}
+                    onChange={(e) => setPrincipalAmount(e.target.value)}
+                    placeholder="10000"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="rate-date">Taxa de Juros Anual (%)</Label>
+                  <Input
+                    id="rate-date"
+                    type="number"
+                    step="0.01"
+                    value={annualRate}
+                    onChange={(e) => setAnnualRate(e.target.value)}
+                    placeholder="10.5"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="contribution-date">Contribuição Mensal (R$)</Label>
+                  <Input
+                    id="contribution-date"
+                    type="number"
+                    value={monthlyContribution}
+                    onChange={(e) => setMonthlyContribution(e.target.value)}
+                    placeholder="500"
+                  />
+                </div>
+                <div className="flex space-x-2">
+                  <Button onClick={calculateCompoundInterestWithDates} className="flex-1 bg-blue-600 hover:bg-blue-700">
+                    <Calculator className="w-4 h-4 mr-2" />
+                    Calcular
+                  </Button>
+                  <Button onClick={clearForm} variant="outline">
+                    Limpar
+                  </Button>
+                </div>
+              </TabsContent>
+            </Tabs>
           </CardContent>
         </Card>
 
@@ -497,6 +623,7 @@ export function CompoundInterestCalculator() {
             </div>
           ) : calculations.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
+.
               <p>Nenhum cálculo salvo ainda</p>
               <p className="text-sm">Faça um cálculo e salve para ver o histórico</p>
             </div>
