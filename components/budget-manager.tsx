@@ -18,14 +18,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { supabase, type Budget, type Category } from "@/lib/supabase"
+import { supabase, type Budget, type Category, type Expense } from "@/lib/supabase"
 
 interface BudgetManagerProps {
   budgets: Budget[]
   setBudgets: (budgets: Budget[]) => void
+  expenses: Expense[]
 }
 
-export function BudgetManager({ budgets, setBudgets }: BudgetManagerProps) {
+export function BudgetManager({ budgets, setBudgets, expenses }: BudgetManagerProps) {
   const [showForm, setShowForm] = useState(false)
   const [editingBudget, setEditingBudget] = useState<Budget | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
@@ -59,18 +60,31 @@ export function BudgetManager({ budgets, setBudgets }: BudgetManagerProps) {
     setLoading(true)
     try {
       if (editingBudget) {
-        const { data, error } = await supabase
-          .from("budgets")
+        // Try to update by id first, if that fails, try by category
+        let updateQuery = supabase.from("budgets")
           .update({
             category: formData.category,
             amount: Number.parseFloat(formData.amount),
             period: formData.period,
           })
-          .eq("category", editingBudget.category)
-          .select()
+        
+        // Use id if available, otherwise use category as identifier
+        if (editingBudget.id) {
+          updateQuery = updateQuery.eq("id", editingBudget.id)
+        } else {
+          updateQuery = updateQuery.eq("category", editingBudget.category)
+        }
+        
+        const { data, error } = await updateQuery.select()
 
         if (error) throw error
-        setBudgets(budgets.map((b) => (b.category === editingBudget.category ? data[0] : b)))
+        
+        // Update the budgets array
+        if (editingBudget.id) {
+          setBudgets(budgets.map((b) => (b.id === editingBudget.id ? data[0] : b)))
+        } else {
+          setBudgets(budgets.map((b) => (b.category === editingBudget.category ? data[0] : b)))
+        }
       } else {
         const { data, error } = await supabase
           .from("budgets")
@@ -90,7 +104,7 @@ export function BudgetManager({ budgets, setBudgets }: BudgetManagerProps) {
       setFormData({ category: "", amount: "", period: "monthly" })
       setEditingBudget(null)
       setShowForm(false)
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error saving budget:", error)
       alert(`Erro ao salvar orçamento: ${error.message}`)
     } finally {
@@ -102,7 +116,7 @@ export function BudgetManager({ budgets, setBudgets }: BudgetManagerProps) {
     setEditingBudget(budget)
     setFormData({
       category: budget.category,
-      amount: (budget.amount || budget.budget || 0).toString(),
+      amount: (budget.amount || 0).toString(),
       period: budget.period || "monthly",
     })
     setShowForm(true)
@@ -116,21 +130,39 @@ export function BudgetManager({ budgets, setBudgets }: BudgetManagerProps) {
     try {
       console.log("[v0] Attempting to delete budget:", budget)
 
-      const { error } = await supabase.from("budgets").delete().eq("category", budget.category)
+      // Use id if available, otherwise use category as identifier
+      let deleteQuery = supabase.from("budgets").delete()
+      
+      if (budget.id) {
+        deleteQuery = deleteQuery.eq("id", budget.id)
+      } else {
+        deleteQuery = deleteQuery.eq("category", budget.category)
+      }
+      
+      const { error } = await deleteQuery
 
       if (error) throw error
 
-      setBudgets(budgets.filter((b) => b.category !== budget.category))
+      // Update the budgets array
+      if (budget.id) {
+        setBudgets(budgets.filter((b) => b.id !== budget.id))
+      } else {
+        setBudgets(budgets.filter((b) => b.category !== budget.category))
+      }
 
       console.log("[v0] Budget deleted successfully")
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error deleting budget:", error)
       alert(`Erro ao excluir orçamento: ${error.message}`)
     }
   }
 
   const getBudgetSpent = (category: string) => {
-    return 0
+    return (
+      expenses
+        .filter((e) => e.type === "expense" && e.category === category)
+        .reduce((sum, e) => sum + (e.amount || 0), 0) || 0
+    )
   }
 
   const getBudgetStatus = (spent: number, amount: number) => {
@@ -217,14 +249,14 @@ export function BudgetManager({ budgets, setBudgets }: BudgetManagerProps) {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {budgets.map((budget, index) => {
+        {budgets.map((budget) => {
           const spent = getBudgetSpent(budget.category) || 0
-          const budgetAmount = budget.amount || budget.budget || 0
+          const budgetAmount = budget.amount || 0
           const status = getBudgetStatus(spent, budgetAmount)
           const percentage = budgetAmount > 0 ? Math.min((spent / budgetAmount) * 100, 100) : 0
 
           return (
-            <Card key={`${budget.category}-${budget.period || "monthly"}-${index}`} className="bg-white shadow-lg">
+            <Card key={budget.id || budget.category} className="bg-white shadow-lg">
               <CardHeader className="pb-3">
                 <div className="flex justify-between items-start">
                   <div>

@@ -19,6 +19,7 @@ interface CompoundInterestCalculation {
   annual_rate: number
   compound_frequency: number
   time_years: number
+  time_months?: number
   monthly_contribution: number
   calculation_date: string
   final_amount: number
@@ -37,8 +38,9 @@ export function CompoundInterestCalculator() {
   const [annualRate, setAnnualRate] = useState("")
   const [compoundFrequency, setCompoundFrequency] = useState("12")
   const [timeYears, setTimeYears] = useState("")
+  const [timeMonths, setTimeMonths] = useState("")
   const [monthlyContribution, setMonthlyContribution] = useState("")
-  const [calculationDate, setCalculationDate] = useState(new Date().toISOString().split("T")[0])
+  const [calculationDate, setCalculationDate] = useState("")
   const [finalAmount, setFinalAmount] = useState(0)
   const [totalInterest, setTotalInterest] = useState(0)
   const [yearlyBreakdown, setYearlyBreakdown] = useState<any[]>([])
@@ -49,16 +51,24 @@ export function CompoundInterestCalculator() {
 
   useEffect(() => {
     console.log("[v0] CompoundInterestCalculator mounted, user:", user?.email)
+    // Set calculation date on client side to avoid hydration mismatch
+    if (!calculationDate) {
+      setCalculationDate(new Date().toISOString().split("T")[0])
+    }
+    
     if (user) {
       loadCalculations()
     } else {
       setLoading(false)
     }
-  }, [user])
+  }, [user, calculationDate])
 
   const loadCalculations = async () => {
     try {
       console.log("[v0] Loading calculations...")
+      // Add a small delay to ensure schema cache is updated
+      await new Promise(resolve => setTimeout(resolve, 100))
+      
       const { data, error } = await supabase
         .from("compound_interest_calculations")
         .select("*")
@@ -78,8 +88,15 @@ export function CompoundInterestCalculator() {
         setCalculations(data || [])
         setTableExists(true)
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("[v0] Erro ao carregar cálculos:", error)
+      const errorMessage = error?.message || error?.toString() || "Erro desconhecido"
+      console.error("[v0] Detalhes do erro:", {
+        message: errorMessage,
+        code: error?.code,
+        details: error?.details,
+        hint: error?.hint
+      })
       setTableExists(false)
     } finally {
       setLoading(false)
@@ -90,15 +107,22 @@ export function CompoundInterestCalculator() {
     try {
       console.log("[v0] Starting calculation...")
       const P = Number.parseFloat(principalAmount) || 0
-      const r = (Number.parseFloat(annualRate) || 0) / 100
+      let r = (Number.parseFloat(annualRate) || 0) / 100
       const n = Number.parseInt(compoundFrequency) || 12
-      const t = Number.parseInt(timeYears) || 0
+      const years = Number.parseInt(timeYears) || 0
+      const months = Number.parseInt(timeMonths) || 0
+      const t = years + (months / 12) // Convert total time to years
       const PMT = Number.parseFloat(monthlyContribution) || 0
+      
+      // If frequency is monthly (12), treat the rate as monthly and convert to annual
+      if (n === 12) {
+        r = r * 12 // Convert monthly rate to annual rate
+      }
 
       console.log("[v0] Calculation params:", { P, r, n, t, PMT })
 
-      if (P <= 0 || r <= 0 || t <= 0) {
-        alert("Por favor, preencha todos os campos com valores válidos")
+      if (P <= 0 || r <= 0 || (years === 0 && months === 0)) {
+        alert("Por favor, preencha todos os campos com valores válidos e pelo menos um período (anos ou meses)")
         return
       }
 
@@ -178,9 +202,14 @@ export function CompoundInterestCalculator() {
   const calculateCompoundInterestWithDates = () => {
     try {
       const P = Number.parseFloat(principalAmount) || 0
-      const r = (Number.parseFloat(annualRate) || 0) / 100
+      let r = (Number.parseFloat(annualRate) || 0) / 100
       const PMT = Number.parseFloat(monthlyContribution) || 0
       const n = Number.parseInt(compoundFrequency) || 12
+      
+      // If frequency is monthly (12), treat the rate as monthly and convert to annual
+      if (n === 12) {
+        r = r * 12 // Convert monthly rate to annual rate
+      }
 
       if (!startDate || !endDate) {
         alert("Por favor, selecione a data de início e a data de fim")
@@ -243,13 +272,22 @@ export function CompoundInterestCalculator() {
     }
 
     try {
+      let rateToSave = (Number.parseFloat(annualRate) || 0) / 100
+      const frequency = Number.parseInt(compoundFrequency) || 12
+      
+      // If frequency is monthly, convert monthly rate to annual for storage
+      if (frequency === 12) {
+        rateToSave = rateToSave * 12
+      }
+      
       const calculationWithDate: CompoundInterestCalculation = {
         user_id: user?.id,
         name: name.trim(),
         principal_amount: Number.parseFloat(principalAmount) || 0,
-        annual_rate: (Number.parseFloat(annualRate) || 0) / 100,
-        compound_frequency: Number.parseInt(compoundFrequency) || 12,
+        annual_rate: rateToSave,
+        compound_frequency: frequency,
         time_years: Number.parseInt(timeYears) || 0,
+        time_months: Number.parseInt(timeMonths) || 0,
         monthly_contribution: Number.parseFloat(monthlyContribution) || 0,
         calculation_date: calculationDate,
         final_amount: Math.round(finalAmount * 100) / 100,
@@ -264,9 +302,10 @@ export function CompoundInterestCalculator() {
           user_id: user?.id,
           name: name.trim(),
           principal_amount: Number.parseFloat(principalAmount) || 0,
-          annual_rate: (Number.parseFloat(annualRate) || 0) / 100,
-          compound_frequency: Number.parseInt(compoundFrequency) || 12,
+          annual_rate: rateToSave,
+          compound_frequency: frequency,
           time_years: Number.parseInt(timeYears) || 0,
+          time_months: Number.parseInt(timeMonths) || 0,
           monthly_contribution: Number.parseFloat(monthlyContribution) || 0,
           final_amount: Math.round(finalAmount * 100) / 100,
           total_interest: Math.round(totalInterest * 100) / 100,
@@ -275,18 +314,50 @@ export function CompoundInterestCalculator() {
         const result = await supabase.from("compound_interest_calculations").insert([calculationWithoutDate]).select()
         data = result.data
         error = result.error
+      } else if (error && (error.message.includes("time_months") || error.message.includes("'time_months' column") || error.message.includes("schema cache"))) {
+        console.log("[v0] Coluna time_months não existe, salvando sem ela")
+        const calculationWithoutTimeMonths = {
+          user_id: user?.id,
+          name: name.trim(),
+          principal_amount: Number.parseFloat(principalAmount) || 0,
+          annual_rate: rateToSave,
+          compound_frequency: frequency,
+          time_years: Number.parseInt(timeYears) || 0,
+          monthly_contribution: Number.parseFloat(monthlyContribution) || 0,
+          calculation_date: calculationDate,
+          final_amount: Math.round(finalAmount * 100) / 100,
+          total_interest: Math.round(totalInterest * 100) / 100,
+        }
+
+        const result = await supabase.from("compound_interest_calculations").insert([calculationWithoutTimeMonths]).select()
+        data = result.data
+        error = result.error
       }
 
       if (error) throw error
 
       if (data && data[0]) {
         setCalculations([data[0], ...calculations])
+        console.log("[v0] Cálculo salvo com sucesso incluindo time_months:", data[0])
         alert("Cálculo salvo com sucesso!")
         clearForm()
+      } else {
+        // Handle case where no data is returned but no error occurred
+        console.warn("[v0] Cálculo foi inserido mas nenhum dado foi retornado")
+        alert("Cálculo salvo, mas houve um problema ao recuperar os dados. Recarregue a página para ver o resultado.")
+        // Reload calculations to ensure UI is updated
+        loadCalculations()
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("[v0] Erro ao salvar cálculo:", error)
-      alert("Erro ao salvar o cálculo")
+      const errorMessage = error?.message || error?.toString() || "Erro desconhecido"
+      console.error("[v0] Detalhes do erro:", {
+        message: errorMessage,
+        code: error?.code,
+        details: error?.details,
+        hint: error?.hint
+      })
+      alert(`Erro ao salvar o cálculo: ${errorMessage}`)
     }
   }
 
@@ -301,18 +372,48 @@ export function CompoundInterestCalculator() {
       if (error) throw error
 
       setCalculations(calculations.filter((calc) => calc.id !== id))
-    } catch (error) {
+    } catch (error: any) {
       console.error("[v0] Erro ao excluir cálculo:", error)
-      alert("Erro ao excluir o cálculo")
+      const errorMessage = error?.message || error?.toString() || "Erro desconhecido"
+      console.error("[v0] Detalhes do erro:", {
+        message: errorMessage,
+        code: error?.code,
+        details: error?.details,
+        hint: error?.hint
+      })
+      alert(`Erro ao excluir o cálculo: ${errorMessage}`)
     }
   }
 
   const loadCalculation = (calc: CompoundInterestCalculation) => {
     setName(calc.name)
     setPrincipalAmount(calc.principal_amount.toString())
-    setAnnualRate((calc.annual_rate * 100).toString())
+    
+    // Convert annual rate back to monthly if frequency is monthly
+    let displayRate = calc.annual_rate * 100
+    if (calc.compound_frequency === 12) {
+      displayRate = displayRate / 12 // Convert annual to monthly for display
+    }
+    
+    setAnnualRate(displayRate.toString())
     setCompoundFrequency(calc.compound_frequency.toString())
-    setTimeYears(calc.time_years.toString())
+    
+    // Extract years and months from stored values
+    const years = calc.time_years
+    const months = calc.time_months || 0 // Use stored months or extract from decimal years
+    
+    // If no months stored, extract from decimal time_years (for backward compatibility)
+    if (calc.time_months === undefined || calc.time_months === null) {
+      const totalYears = calc.time_years
+      const extractedYears = Math.floor(totalYears)
+      const extractedMonths = Math.round((totalYears - extractedYears) * 12)
+      
+      setTimeYears(extractedYears.toString())
+      setTimeMonths(extractedMonths.toString())
+    } else {
+      setTimeYears(years.toString())
+      setTimeMonths(months.toString())
+    }
     setMonthlyContribution(calc.monthly_contribution.toString())
     setCalculationDate(
       calc.calculation_date || calc.created_at?.split("T")[0] || new Date().toISOString().split("T")[0],
@@ -327,6 +428,7 @@ export function CompoundInterestCalculator() {
     setAnnualRate("")
     setCompoundFrequency("12")
     setTimeYears("")
+    setTimeMonths("")
     setMonthlyContribution("")
     setCalculationDate(new Date().toISOString().split("T")[0])
     setFinalAmount(0)
@@ -404,7 +506,7 @@ export function CompoundInterestCalculator() {
                   <Input
                     id="calculation-date"
                     type="date"
-                    value={calculationDate}
+                    value={calculationDate || new Date().toISOString().split("T")[0]}
                     onChange={(e) => setCalculationDate(e.target.value)}
                   />
                 </div>
@@ -421,14 +523,16 @@ export function CompoundInterestCalculator() {
                 </div>
 
                 <div>
-                  <Label htmlFor="rate">Taxa de Juros Anual (%)</Label>
+                  <Label htmlFor="rate">
+                    {compoundFrequency === "12" ? "Taxa de Juros Mensal (%)" : "Taxa de Juros Anual (%)"}
+                  </Label>
                   <Input
                     id="rate"
                     type="number"
                     step="0.01"
                     value={annualRate}
                     onChange={(e) => setAnnualRate(e.target.value)}
-                    placeholder="10.5"
+                    placeholder={compoundFrequency === "12" ? "0.875" : "10.5"}
                   />
                 </div>
 
@@ -447,15 +551,30 @@ export function CompoundInterestCalculator() {
                   </Select>
                 </div>
 
-                <div>
-                  <Label htmlFor="time">Período (Anos)</Label>
-                  <Input
-                    id="time"
-                    type="number"
-                    value={timeYears}
-                    onChange={(e) => setTimeYears(e.target.value)}
-                    placeholder="10"
-                  />
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <Label htmlFor="time-years">Período - Anos</Label>
+                    <Input
+                      id="time-years"
+                      type="number"
+                      value={timeYears}
+                      onChange={(e) => setTimeYears(e.target.value)}
+                      placeholder="0"
+                      min="0"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="time-months">Período - Meses</Label>
+                    <Input
+                      id="time-months"
+                      type="number"
+                      value={timeMonths}
+                      onChange={(e) => setTimeMonths(e.target.value)}
+                      placeholder="0"
+                      min="0"
+                      max="11"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -509,15 +628,31 @@ export function CompoundInterestCalculator() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor="rate-date">Taxa de Juros Anual (%)</Label>
+                  <Label htmlFor="rate-date">
+                    {compoundFrequency === "12" ? "Taxa de Juros Mensal (%)" : "Taxa de Juros Anual (%)"}
+                  </Label>
                   <Input
                     id="rate-date"
                     type="number"
                     step="0.01"
                     value={annualRate}
                     onChange={(e) => setAnnualRate(e.target.value)}
-                    placeholder="10.5"
+                    placeholder={compoundFrequency === "12" ? "0.875" : "10.5"}
                   />
+                </div>
+                <div>
+                  <Label htmlFor="frequency-date">Frequência de Capitalização</Label>
+                  <Select value={compoundFrequency} onValueChange={setCompoundFrequency}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1">Anual</SelectItem>
+                      <SelectItem value="4">Trimestral</SelectItem>
+                      <SelectItem value="12">Mensal</SelectItem>
+                      <SelectItem value="365">Diária</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div>
                   <Label htmlFor="contribution-date">Contribuição Mensal (R$)</Label>
@@ -635,14 +770,33 @@ export function CompoundInterestCalculator() {
                     <th className="text-left py-3 px-4 font-medium">Nome</th>
                     <th className="text-left py-3 px-4 font-medium">Data</th>
                     <th className="text-right py-3 px-4 font-medium">Valor Inicial</th>
-                    <th className="text-right py-3 px-4 font-medium">Taxa (%)</th>
+                    <th className="text-right py-3 px-4 font-medium">Taxa Anual (%)</th>
+                    <th className="text-right py-3 px-4 font-medium">Taxa Mensal (%)</th>
                     <th className="text-right py-3 px-4 font-medium">Período</th>
                     <th className="text-right py-3 px-4 font-medium">Valor Final</th>
                     <th className="text-center py-3 px-4 font-medium">Ações</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {calculations.map((calc) => (
+                  {calculations.map((calc) => {
+                    // Calculate monthly rate from annual rate
+                    const monthlyRate = (calc.annual_rate * 100) / 12
+                    
+                    // Format period display
+                    const years = calc.time_years
+                    const months = calc.time_months !== undefined ? calc.time_months : Math.round((calc.time_years - Math.floor(calc.time_years)) * 12)
+                    
+                    let periodDisplay = ""
+                    
+                    if (years > 0 && months > 0) {
+                      periodDisplay = `${years} ano${years > 1 ? 's' : ''} e ${months} mês${months > 1 ? 'es' : ''}`
+                    } else if (years > 0) {
+                      periodDisplay = `${years} ano${years > 1 ? 's' : ''}`
+                    } else {
+                      periodDisplay = `${months} mês${months > 1 ? 'es' : ''}`
+                    }
+                    
+                    return (
                     <tr key={calc.id} className="border-b hover:bg-gray-50">
                       <td className="py-3 px-4 font-medium">{calc.name}</td>
                       <td className="py-3 px-4">
@@ -654,7 +808,8 @@ export function CompoundInterestCalculator() {
                       </td>
                       <td className="py-3 px-4 text-right">R${calc.principal_amount.toFixed(2)}</td>
                       <td className="py-3 px-4 text-right">{(calc.annual_rate * 100).toFixed(2)}%</td>
-                      <td className="py-3 px-4 text-right">{calc.time_years} anos</td>
+                      <td className="py-3 px-4 text-right">{monthlyRate.toFixed(3)}%</td>
+                      <td className="py-3 px-4 text-right">{periodDisplay}</td>
                       <td className="py-3 px-4 text-right font-bold text-green-600">
                         R${calc.final_amount.toFixed(2)}
                       </td>
@@ -683,7 +838,8 @@ export function CompoundInterestCalculator() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             </div>

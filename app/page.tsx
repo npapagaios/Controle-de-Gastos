@@ -92,6 +92,7 @@ export default function ExpenseTracker() {
   }
 
   const totalSpent = budgets.reduce((sum, b) => sum + calculateSpentForBudget(b.category), 0) || 0
+  const totalBudgetRemaining = totalBudget - totalSpent
 
   const getFilteredExpenses = () => {
     if (!startDate && !endDate) {
@@ -167,7 +168,7 @@ export default function ExpenseTracker() {
         </div>
 
         {/* Overview Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <Card className="bg-white shadow-lg">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Saldo Total</CardTitle>
@@ -211,6 +212,18 @@ export default function ExpenseTracker() {
               </div>
             </CardContent>
           </Card>
+
+          <Card className="bg-white shadow-lg">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Restante do Orçamento</CardTitle>
+              <Target className="h-4 w-4 text-green-600" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold text-green-600">
+                R${Math.max(totalBudgetRemaining, 0).toFixed(2)}
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
         {/* Main Content */}
@@ -244,15 +257,28 @@ export default function ExpenseTracker() {
                 <CardContent className="space-y-4">
                   {budgets.map((budget) => {
                     const spentAmount = calculateSpentForBudget(budget.category)
+                    const budgetAmount = budget.amount || 0
+                    const remainingAmount = Math.max(budgetAmount - spentAmount, 0)
                     return (
-                      <div key={budget.id} className="space-y-2">
-                        <div className="flex justify-between text-sm">
-                          <span className="font-medium">{budget.category}</span>
-                          <span>
-                            R${(spentAmount || 0).toFixed(2)} / R${(budget.amount || 0).toFixed(2)}
-                          </span>
+                      <div key={budget.id || budget.category} className="space-y-3">
+                        <div className="flex justify-between items-center">
+                          <span className="font-medium text-lg">{budget.category}</span>
                         </div>
-                        <Progress value={((spentAmount || 0) / (budget.amount || 1)) * 100} className="h-2" />
+                        <div className="grid grid-cols-3 gap-4 text-sm">
+                          <div className="text-center p-2 bg-red-50 rounded">
+                            <div className="text-xs text-gray-600 mb-1">Gasto</div>
+                            <div className="font-bold text-red-600">R${(spentAmount || 0).toFixed(2)}</div>
+                          </div>
+                          <div className="text-center p-2 bg-blue-50 rounded">
+                            <div className="text-xs text-gray-600 mb-1">de</div>
+                            <div className="font-bold text-blue-600">R${budgetAmount.toFixed(2)}</div>
+                          </div>
+                          <div className="text-center p-2 bg-green-50 rounded">
+                            <div className="text-xs text-gray-600 mb-1">Restante</div>
+                            <div className="font-bold text-green-600">R${remainingAmount.toFixed(2)}</div>
+                          </div>
+                        </div>
+                        <Progress value={((spentAmount || 0) / (budgetAmount || 1)) * 100} className="h-2" />
                       </div>
                     )
                   })}
@@ -299,6 +325,64 @@ export default function ExpenseTracker() {
                   Adicionar Transação
                 </Button>
               </div>
+
+              {/* Total Expenses Summary */}
+              <Card className="bg-white shadow-lg">
+                <CardHeader>
+                  <CardTitle>Resumo Financeiro</CardTitle>
+                  <CardDescription>Visão geral das suas transações</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="flex items-center justify-between p-4 bg-red-50 rounded-lg border border-red-200">
+                      <div>
+                        <span className="text-sm font-medium text-red-800">Total Despesas</span>
+                        <p className="text-2xl font-bold text-red-600">
+                          R${expenses.filter(e => e.type === "expense").reduce((sum, e) => sum + (e.amount || 0), 0).toFixed(2)}
+                        </p>
+                      </div>
+                      <div className="p-2 bg-red-100 rounded-full">
+                        <svg className="w-6 h-6 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 14l-7 7m0 0l-7-7m7 7V3" />
+                        </svg>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between p-4 bg-green-50 rounded-lg border border-green-200">
+                      <div>
+                        <span className="text-sm font-medium text-green-800">Total Receitas</span>
+                        <p className="text-2xl font-bold text-green-600">
+                          R${expenses.filter(e => e.type === "income").reduce((sum, e) => sum + (e.amount || 0), 0).toFixed(2)}
+                        </p>
+                      </div>
+                      <div className="p-2 bg-green-100 rounded-full">
+                        <svg className="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 10l7-7m0 0l7 7m-7-7v18" />
+                        </svg>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between p-4 bg-blue-50 rounded-lg border border-blue-200">
+                      <div>
+                        <span className="text-sm font-medium text-blue-800">Saldo</span>
+                        <p className={`text-2xl font-bold ${
+                          expenses.filter(e => e.type === "income").reduce((sum, e) => sum + (e.amount || 0), 0) -
+                          expenses.filter(e => e.type === "expense").reduce((sum, e) => sum + (e.amount || 0), 0) >= 0
+                            ? "text-green-600" : "text-red-600"
+                        }`}>
+                          R${(
+                            expenses.filter(e => e.type === "income").reduce((sum, e) => sum + (e.amount || 0), 0) -
+                            expenses.filter(e => e.type === "expense").reduce((sum, e) => sum + (e.amount || 0), 0)
+                          ).toFixed(2)}
+                        </p>
+                      </div>
+                      <div className="p-2 bg-blue-100 rounded-full">
+                        <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1" />
+                        </svg>
+                      </div>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
 
               <Card className="bg-white shadow-lg">
                 <CardHeader>
@@ -471,7 +555,7 @@ export default function ExpenseTracker() {
           </TabsContent>
 
           <TabsContent value="budgets">
-            <BudgetManager budgets={budgets} setBudgets={setBudgets} />
+            <BudgetManager budgets={budgets} setBudgets={setBudgets} expenses={expenses} />
           </TabsContent>
 
           <TabsContent value="simulator">

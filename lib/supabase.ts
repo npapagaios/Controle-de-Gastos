@@ -24,7 +24,7 @@ export interface Expense {
 }
 
 export interface Budget {
-  id: number
+  id?: number
   category: string
   amount: number
   period: string
